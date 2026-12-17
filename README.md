@@ -62,8 +62,12 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/music:/music" ymd \
 ```
 
 ### Docker Compose
-Сервис `ymd` скачивает альбомы Arctic Monkeys в формате FLAC в папку `./music` на хосте
-и пропускает существующие файлы
+Сервис `ymd` читает `urls.txt` из папки с `compose.yaml`, запрашивает FLAC
+и пропускает существующие файлы в `./music`
+По умолчанию в списке активна только ссылка на Arctic Monkeys
+
+Используйте образ с поддержкой `--urls-file`
+По умолчанию Compose загружает `latest`, для выбора конкретной сборки задайте `YMD_TAG` в `.env`
 
 Создайте рядом с `compose.yaml` файл `.env` по образцу `.env.example` и задайте в нём `YM_TOKEN`
 
@@ -81,6 +85,30 @@ docker compose run --rm ymd
 https://ym.marshal.dev/token/#implicit-oauth
 
 ## Примеры использования
+
+### Загрузка по списку
+
+Укажите в `urls.txt` по одной ссылке на исполнителя, альбом, трек или плейлист на строку
+Для плейлистов также подходят UUID и идентификаторы вида `owner/number`
+
+```text
+# Arctic Monkeys
+https://music.yandex.ru/artist/208167
+https://music.yandex.ru/album/294912
+c63c7e32-e204-70e6-bdff-ba797ca3d87e
+yudyakozl/1005
+```
+
+Сохраните файл в UTF-8 и запустите `docker compose run --rm ymd` или выполните
+
+```sh
+yandex-music-downloader --token "$YM_TOKEN" --urls-file urls.txt --quality 2 --skip-existing
+```
+
+Загрузчик обрабатывает строки по порядку, пропускает пустые строки и комментарии с `#`
+При ошибке он выводит номер строки и переходит к следующей записи
+Если хотя бы одна запись завершилась с ошибкой, код выхода равен 1
+
 Во всех примерах замените `<Токен>` на ваш токен.
 
 ### Скачать все треки [Arctic Monkeys](https://music.yandex.ru/artist/208167) в наилучшем качестве
@@ -110,7 +138,7 @@ usage: yandex-music-downloader [-h] [--quality <Качество>] [--skip-exist
                                [--timeout <Время ожидания>]
                                [--tries <Количество попыток>]
                                [--retry-delay <Задержка>]
-                               (--artist-id <ID исполнителя> | --album-id <ID альбома> | --track-id <ID трека> | --playlist-id <владелец плейлиста>/<тип плейлиста> | -u URL)
+                               (--artist-id <ID исполнителя> | --album-id <ID альбома> | --track-id <ID трека> | --playlist-id UUID|owner/number | -u URL | --urls-file FILE)
                                [--unsafe-path] [--dir <Папка>]
                                [--path-pattern <Паттерн>] --token <Токен>
 
@@ -149,7 +177,8 @@ ID:
   --artist-id <ID исполнителя>
   --album-id <ID альбома>
   --track-id <ID трека>
-  --playlist-id <владелец плейлиста>/<тип плейлиста>
+  --playlist-id UUID|owner/number
+  --urls-file FILE      Файл со ссылками или ID плейлистов, по одному на строку
   -u URL, --url URL     URL исполнителя/альбома/трека/плейлиста
 
 Указание пути:

@@ -10,16 +10,36 @@ from pathlib import Path
 from typing import Optional, Union
 from urllib.parse import urlparse
 
-from yandex_music import Album, Track
+from yandex_music import Album, Client, Track
 
 from ymd import core
 
 DEFAULT_DELAY = 0
 
-TRACK_RE = re.compile(r"track/(\d+)")
-ALBUM_RE = re.compile(r"album/(\d+)$")
-ARTIST_RE = re.compile(r"artist/(\d+)$")
-PLAYLIST_RE = re.compile(r"playlists/(.+)$")
+TARGETS = {
+    "track_id": re.compile(r"/track/(\d+)$"),
+    "album_id": re.compile(r"/album/(\d+)$"),
+    "artist_id": re.compile(r"/artist/(\d+)$"),
+    "playlist_id": re.compile(r"/playlists/([\w-]+)$"),
+}
+USER_PLAYLIST = re.compile(r"/users/([^/]+)/playlists/(\d+)$")
+PLAYLIST_ID = re.compile(
+    r"(?:[\da-fA-F]{8}-(?:[\da-fA-F]{4}-){3}[\da-fA-F]{12}|[\w.@-]+/\d+)"
+)
+
+
+def parse_target(value: str) -> dict[str, str]:
+    """Resolve one music URL or playlist ID without carrying over earlier targets"""
+    if PLAYLIST_ID.fullmatch(value):
+        return {"playlist_id": value}
+    path = urlparse(value).path.rstrip("/")
+    if match := USER_PLAYLIST.search(path):
+        return {"playlist_id": f"{match[1]}/{match[2]}"}
+    for key, pattern in TARGETS.items():
+        if match := pattern.search(path):
+            return {key: match[1]}
+    raise ValueError("Неверный URL или ID плейлиста")
+
 
 FETCH_PAGE_SIZE = 10
 
@@ -168,9 +188,16 @@ def main():
     id_group.add_argument("--track-id", metavar="<ID трека>")
     id_group.add_argument(
         "--playlist-id",
-        metavar="<владелец плейлиста>/<тип плейлиста>",
+        metavar="UUID|owner/number",
     )
     id_group.add_argument("-u", "--url", help="URL исполнителя/альбома/трека/плейлиста")
+
+    id_group.add_argument(
+        "--urls-file",
+        type=Path,
+        metavar="FILE",
+        help="Файл со ссылками или ID плейлистов, по одному на строку",
+    )
 
     path_group = parser.add_argument_group("Указание пути")
     path_group.add_argument(
@@ -220,20 +247,24 @@ def main():
         )
         args.lyrics_format = core.LyricsFormat.TEXT
 
-    if args.url is not None:
-        parsed_url = urlparse(args.url)
-        path = parsed_url.path
-        if match := ARTIST_RE.search(path):
-            args.artist_id = match.group(1)
-        elif match := ALBUM_RE.search(path):
-            args.album_id = match.group(1)
-        elif match := TRACK_RE.search(path):
-            args.track_id = match.group(1)
-        elif match := PLAYLIST_RE.search(path):
-            args.playlist_id = match.group(1)
-        else:
-            print("Параметер url указан в неверном формате")
-            return 1
+    entries: list[tuple[int, str]] = []
+    if args.urls_file is not None:
+        try:
+            lines = args.urls_file.read_text(encoding="utf-8-sig").splitlines()
+        except (OSError, UnicodeError) as error:
+            parser.error(str(error))
+        entries = [
+            (n, line.strip())
+            for n, line in enumerate(lines, 1)
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        if not entries:
+            parser.error("В файле нет ссылок или ID плейлистов")
+    elif args.url is not None:
+        try:
+            vars(args).update(parse_target(args.url))
+        except ValueError as error:
+            parser.error(str(error))
 
     client = core.init_client(
         token=args.token,
@@ -241,6 +272,27 @@ def main():
         max_try_count=args.tries,
         retry_delay=args.retry_delay,
     )
+    if args.urls_file is None:
+        download_target(client, args)
+        return 0
+
+    failed = False
+    for number, value in entries:
+        print(f"{args.urls_file}:{number} {value}", flush=True)
+        try:
+            target = argparse.Namespace(**vars(args))
+            vars(target).update(parse_target(value))
+            download_target(client, target)
+        except Exception as error:  # noqa: BLE001 - isolate failures between independent downloads
+            logger.error(
+                "%s:%d %s: %s", args.urls_file, number, type(error).__name__, error
+            )
+            failed = True
+    return int(failed)
+
+
+def download_target(client: Client, args: argparse.Namespace) -> None:
+    """Download one target using the shared authenticated client"""
     result_tracks: Iterable[Track]
 
     def album_tracks_gen(album_ids: Iterable[Union[int, str]]) -> Generator[Track]:
@@ -305,8 +357,13 @@ def main():
         result_tracks = track
         total_track_count = 1
     elif args.playlist_id is not None:
-        playlist = client.playlist(args.playlist_id)
-        assert playlist is not None
+        if "/" in args.playlist_id:
+            owner, kind = args.playlist_id.split("/", 1)
+            playlist = client.users_playlists(kind, user_id=owner)
+        else:
+            playlist = client.playlist(args.playlist_id)
+        if playlist is None or isinstance(playlist, list):
+            raise ValueError("Плейлист не найден")
         total_track_count = playlist.track_count
 
         def playlist_tracks_gen() -> Generator[Track]:

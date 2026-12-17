@@ -43,6 +43,40 @@ pip install -U https://github.com/llistochek/yandex-music-downloader/archive/mai
 yandex-music-downloader --help
 ```
 
+### Docker
+GitHub Actions публикует образ `ghcr.io/vedmaka/yandex-music-downloader` с тегами `latest` и SHA коммита при обновлении `main`
+
+Соберите образ из корня репозитория и проверьте запуск
+
+```sh
+docker build -t ymd .
+docker run --rm ymd --help
+```
+
+Для загрузки задайте токен в переменной оболочки `YM_TOKEN` и подключите папку для музыки к `/music`
+
+```sh
+mkdir -p music
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/music:/music" ymd \
+  --token "$YM_TOKEN" --url "https://music.yandex.ru/artist/208167"
+```
+
+### Docker Compose
+Сервис `ymd` скачивает альбомы Arctic Monkeys в формате FLAC в папку `./music` на хосте
+и пропускает существующие файлы
+
+Создайте рядом с `compose.yaml` файл `.env` по образцу `.env.example` и задайте в нём `YM_TOKEN`
+
+```sh
+mkdir -p music
+docker compose pull
+docker compose run --rm ymd
+```
+
+На Synology укажите в `.env` полный путь к папке загрузки в `MUSIC_DIR`
+и числовые идентификаторы пользователя и группы из `id` в `PUID` и `PGID`
+В File Station дайте этому пользователю права на чтение и запись в папку загрузки
+
 ## Получение данных для авторизации
 https://ym.marshal.dev/token/#implicit-oauth
 

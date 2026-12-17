@@ -1,7 +1,20 @@
 ---
 services:
   ymd:
-    build: .
-    image: ymd
+    image: ghcr.io/vedmaka/yandex-music-downloader:866f82f47a9dcd94d2acc28707e38fc8c7da7242
+    command:
+      - --token
+      - "${YM_TOKEN:?Set YM_TOKEN in .env}"
+      - --artist-id
+      - "208167"  # Arctic Monkeys
+      - --quality
+      - "2"  # FLAC
+      - --skip-existing
+      - --embed-cover
+      - --delay
+      - "1"
+      - --only-music
+      - --dir
+      - /music
     volumes:
       - ./music:/music

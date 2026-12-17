@@ -1,0 +1,7 @@
+---
+services:
+  ymd:
+    build: .
+    image: ymd
+    volumes:
+      - ./music:/music

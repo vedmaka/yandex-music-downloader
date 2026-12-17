@@ -1,7 +1,10 @@
 ---
 services:
   ymd:
+    user: "${PUID:-1000}:${PGID:-1000}"
     image: ghcr.io/vedmaka/yandex-music-downloader:866f82f47a9dcd94d2acc28707e38fc8c7da7242
+    environment:
+      PYTHONUNBUFFERED: "1"
     command:
       - --token
       - "${YM_TOKEN:?Set YM_TOKEN in .env}"
@@ -17,4 +20,4 @@ services:
       - --dir
       - /music
     volumes:
-      - ./music:/music
+      - "${MUSIC_DIR:-./music}:/music"
